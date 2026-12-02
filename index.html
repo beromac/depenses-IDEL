@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0E4F4A">
-<meta name="description" content="Registre personnel de dépenses : rubriques, justificatifs photo recadrés, récapitulatifs mensuel et annuel, export et impression.">
+<meta name="description" content="Registre personnel de dépenses : rubriques, justificatifs photo recadrés en PDF, récapitulatifs mensuel et annuel, export et impression.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -215,6 +215,12 @@ input[type=text],input[type=date]{width:100%;min-height:46px;padding:0 12px;bord
 .croprect i[data-h=e]{right:0;cursor:ew-resize}.croprect i[data-h=e]::after{top:50%;right:1px;width:5px;height:34px;margin-top:-17px}
 #lbBody{display:flex;flex-direction:column;align-items:center;gap:14px;max-height:100%;min-width:0}
 .lb #lbBody img{max-width:100%;max-height:calc(100vh - 140px)}
+#cropCv{max-height:38vh}
+.crop .tools{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.crop .tools .btn{flex:1 1 30%;min-height:40px;padding:0 8px;font-size:14px}
+.crop .main{display:grid;gap:8px}
+.crop .main .btn{width:100%}
+.crop .main .btn[hidden]{display:none}
 @media print{
   body{background:#fff;color:#000;padding:0}
   .fab,.top .btn,.seg,.icon,.link,.overlay,.toast,.banner,.row-rcpt,.hint{display:none!important}
@@ -252,6 +258,7 @@ input[type=text],input[type=date]{width:100%;min-height:46px;padding:0 12px;bord
     <div class="field"><span class="lbl">Justificatif</span><div id="rcpt"></div></div>
     <input type="file" id="inShoot" accept="image/*" capture="environment" hidden>
     <input type="file" id="inPick" accept="image/*,application/pdf" hidden>
+    <input type="file" id="inNext" accept="image/*" capture="environment" hidden>
     <p class="err" id="formErr" role="alert"></p>
     <div class="actions">
       <button type="button" class="btn danger grow" id="btnDelete" hidden>Supprimer</button>
@@ -293,14 +300,19 @@ input[type=text],input[type=date]{width:100%;min-height:46px;padding:0 12px;bord
 
 <div class="overlay" id="cropSheet" hidden style="z-index:70">
   <div class="sheet crop" role="dialog" aria-modal="true" aria-labelledby="cropTitle">
-    <header><h2 id="cropTitle">Recadrer le justificatif</h2></header>
-    <p class="hint" style="margin:0 0 10px">Faites glisser le cadre, ses coins ou ses bords pour ne garder que le ticket ou la facture.</p>
+    <header><h2 id="cropTitle">Recadrage</h2><span class="hint" id="cropPage" style="margin:0"></span></header>
+    <p class="hint" style="margin:0 0 10px">Faites glisser les coins ou les bords du cadre avec le doigt ou la souris. Vous pouvez aussi pivoter la photo à gauche ou à droite, ou revenir à l’image entière.</p>
     <div class="cropwrap"><div class="cropbox" id="cropBox"><canvas id="cropCv"></canvas><div class="croprect" id="cropRect"><i class="e" data-h="n"></i><i class="e" data-h="s"></i><i class="f" data-h="w"></i><i class="f" data-h="e"></i><i class="c" data-h="nw"></i><i class="c" data-h="ne"></i><i class="c" data-h="sw"></i><i class="c" data-h="se"></i></div></div></div>
-    <div class="actions">
-      <button type="button" class="btn ghost grow" id="cropRot">Pivoter</button>
-      <button type="button" class="btn ghost" id="cropAll">Toute l’image</button>
+    <div class="tools">
+      <button type="button" class="btn ghost" id="cropRotL">↺ Pivoter à gauche</button>
+      <button type="button" class="btn ghost" id="cropRotR">↻ Pivoter à droite</button>
+      <button type="button" class="btn ghost" id="cropAll">Image entière</button>
+    </div>
+    <div class="main">
+      <button type="button" class="btn" id="cropOk">✓ Valider (PDF)</button>
+      <button type="button" class="btn ghost" id="cropNext">＋ Page suivante</button>
+      <button type="button" class="btn ghost" id="cropKeep">Garder la photo (sans PDF)</button>
       <button type="button" class="btn ghost" id="cropCancel">Annuler</button>
-      <button type="button" class="btn" id="cropOk">Valider</button>
     </div>
   </div>
 </div>
@@ -376,7 +388,7 @@ var dl={save:function(o){
 function blobToDataUrl(b){return new Promise(function(res,rej){var r=new FileReader();r.onload=function(){res(r.result);};r.onerror=function(){rej(r.error);};r.readAsDataURL(b);});}
 async function exportBackup(){
   var out={app:'registre-depenses',version:1,exported:new Date().toISOString(),expenses:expenses,receipts:{}};
-  for(var i=0;i<expenses.length;i++){var id=expenses[i].receipt;if(id){var b=await getBlob(id);if(b)out.receipts[id]=await blobToDataUrl(b);}}
+  for(var i=0;i<expenses.length;i++){var ids=receiptIds(expenses[i]);for(var q=0;q<ids.length;q++){var id=ids[q],b=await getBlob(id);if(b)out.receipts[id]=await blobToDataUrl(b);}}
   await dl.save({filename:'sauvegarde-depenses-'+todayStr+'.json',data:JSON.stringify(out)});
 }
 async function restoreBackup(file){
@@ -387,7 +399,7 @@ async function restoreBackup(file){
     var n=0;
     for(var i=0;i<j.expenses.length;i++){
       var e=j.expenses[i];if(!e||!e.id||!e.date||typeof e.cents!=='number')continue;
-      if(e.receipt&&j.receipts&&j.receipts[e.receipt]){var blob=await (await fetch(j.receipts[e.receipt])).blob();await tx('receipts','readwrite',function(s){return s.put(blob,e.receipt);});delete urlCache[e.receipt];}
+      var rids=receiptIds(e);for(var q=0;q<rids.length;q++){var rid=rids[q];if(j.receipts&&j.receipts[rid]){var blob=await (await fetch(j.receipts[rid])).blob();await tx('receipts','readwrite',function(s){return s.put(blob,rid);});delete urlCache[rid];}}
       await tx('expenses','readwrite',function(s){return s.put(e);});n++;
     }
     await loadAll();render();st.textContent=n+' dépense'+(n>1?'s':'')+' restaurée'+(n>1?'s':'')+'.';
@@ -503,14 +515,15 @@ function errMsg(err){
 }
 function renderRcpt(){
   var box=$('#rcpt'),r=draft.receipt;
-  if(!r){box.innerHTML='<div class="rbtns"><button type="button" class="btn" id="btnShoot">'+ico('cam')+'Prendre une photo</button><button type="button" class="btn ghost" id="btnPick">'+ico('file')+'Photo ou scan existant</button></div><p class="hint">Image ou PDF. Après la photo, vous recadrez pour ne garder que le justificatif.</p>';return;}
-  var pdf=r.type==='application/pdf',src=r.url||'';
-  box.innerHTML='<div class="rprev">'+(pdf?'<span class="pdfbadge">PDF</span>':(src?'<img alt="Justificatif" src="'+esc(src)+'">':'<span class="pdfbadge">…</span>'))+'<div><p class="rname">'+esc(r.name||(pdf?'Document PDF':'Photo du justificatif'))+'</p><div class="rbtns">'+(pdf?'':'<button type="button" class="btn ghost sm" id="btnCrop">Recadrer</button>')+'<button type="button" class="btn ghost sm" id="btnPick">Remplacer</button><button type="button" class="btn ghost sm" id="btnRm">Retirer</button></div></div></div>';
+  if(!r){box.innerHTML='<div class="rbtns"><button type="button" class="btn" id="btnShoot">'+ico('cam')+'Prendre une photo</button><button type="button" class="btn ghost" id="btnPick">'+ico('file')+'Photo ou scan existant</button></div><p class="hint">Après la photo, vous recadrez, puis le justificatif est enregistré en PDF.</p>';return;}
+  var pdf=r.type==='application/pdf',n=(r.kind==='new'?(r.pageBlobs||[]):(r.pages||[])).length;
+  var label=(r.name||(pdf?'Document PDF':'Photo du justificatif'))+(pdf&&n>1?' · '+n+' pages':'');
+  box.innerHTML='<div class="rprev">'+(r.url?'<img alt="Justificatif" src="'+esc(r.url)+'">':'<span class="pdfbadge">'+(pdf?'PDF':'…')+'</span>')+'<div><p class="rname">'+esc(label)+'</p><div class="rbtns">'+(pdf?'':'<button type="button" class="btn ghost sm" id="btnCrop">Recadrer</button>')+'<button type="button" class="btn ghost sm" id="btnPick">Remplacer</button><button type="button" class="btn ghost sm" id="btnRm">Retirer</button></div></div></div>';
 }
 function openSheet(id){
   var e=id?expenses.find(function(x){return x.id===id;}):null;
   draft={id:e?e.id:null,created:e?e.created:null,busy:false,
-    receipt:e&&e.receipt?{kind:'saved',id:e.receipt,type:e.rtype||'image/jpeg'}:null,old:e&&e.receipt?e.receipt:null};
+    receipt:e&&e.receipt?{kind:'saved',id:e.receipt,type:e.rtype||'image/jpeg',name:e.rname||'',pages:e.pages||[],url:''}:null,old:e?receiptIds(e):[]};
   $('#sheetTitle').textContent=e?'Modifier la dépense':'Nouvelle dépense';
   $('#fDate').value=e?e.date:defaultDate();
   $('#fAmount').value=e?fmtNum(e.cents).replace(/ /g,''):'';
@@ -520,7 +533,7 @@ function openSheet(id){
   var seen={},opts='';expenses.forEach(function(x){var n=(x.note||'').trim();if(n&&!seen[n]&&Object.keys(seen).length<60){seen[n]=1;opts+='<option value="'+esc(n)+'">';}});
   $('#suppliers').innerHTML=opts;
   formErr('');renderRcpt();resetDelete();
-  if(draft.receipt&&draft.receipt.kind==='saved'){var rid=draft.receipt.id;rcptUrl(rid).then(function(u){if(draft&&draft.receipt&&draft.receipt.id===rid){draft.receipt.url=u;renderRcpt();}}).catch(function(){});}
+  if(draft.receipt){var rr=draft.receipt,pid=rr.type==='application/pdf'?(rr.pages[0]||null):rr.id;if(pid)previewUrl(pid).then(function(u){if(draft&&draft.receipt===rr){rr.url=u;renderRcpt();}}).catch(function(){});}
   $('#btnDelete').hidden=!e;$('#btnSave').disabled=false;$('#btnSave').textContent='Enregistrer';
   $('#sheet').hidden=false;document.body.classList.add('lock');
   if(!e)setTimeout(function(){$('#fAmount').focus();},40);
@@ -542,19 +555,42 @@ async function blobToCanvas(blob){
   if(bmp.close)bmp.close();if(u)URL.revokeObjectURL(u);
   return cv;
 }
+function receiptIds(e){return (e.receipt?[e.receipt]:[]).concat(e.pages||[]);}
 /* ---------- Recadrage ---------- */
-var crop={src:null,res:null,x:.05,y:.05,w:.9,h:.9,drag:null};
+var crop={src:null,res:null,page:1,x:.05,y:.05,w:.9,h:.9,drag:null};
 var CROP_MIN=.08;
 function paintRect(){var r=$('#cropRect');r.style.left=crop.x*100+'%';r.style.top=crop.y*100+'%';r.style.width=crop.w*100+'%';r.style.height=crop.h*100+'%';}
 function showCrop(){var cv=$('#cropCv'),sc=crop.src;cv.width=sc.width;cv.height=sc.height;cv.getContext('2d').drawImage(sc,0,0);crop.x=.05;crop.y=.05;crop.w=.9;crop.h=.9;paintRect();}
-function openCrop(canvas){return new Promise(function(res){crop.src=canvas;crop.res=res;showCrop();$('#cropSheet').hidden=false;});}
-function endCrop(blob){$('#cropSheet').hidden=true;var r=crop.res;crop.res=null;crop.src=null;crop.drag=null;if(r)r(blob);}
-function rotateCrop(){var sc=crop.src,c=document.createElement('canvas');c.width=sc.height;c.height=sc.width;var x=c.getContext('2d');x.translate(c.width,0);x.rotate(Math.PI/2);x.drawImage(sc,0,0);crop.src=c;showCrop();}
-function applyCrop(){
-  var sc=crop.src,sx=Math.round(crop.x*sc.width),sy=Math.round(crop.y*sc.height),sw=Math.max(1,Math.round(crop.w*sc.width)),sh=Math.max(1,Math.round(crop.h*sc.height));
+function openCrop(canvas,page){
+  return new Promise(function(res){
+    crop.src=canvas;crop.res=res;crop.page=page;
+    $('#cropPage').textContent=page>1?'Page '+page:'';
+    $('#cropKeep').hidden=page>1;
+    $('#cropCancel').textContent=page>1?'Ignorer cette page':'Annuler';
+    showCrop();$('#cropSheet').hidden=false;
+    var sh=document.querySelector('#cropSheet .sheet');if(sh)sh.scrollTop=0;
+  });
+}
+function endCrop(o){$('#cropSheet').hidden=true;var r=crop.res;crop.res=null;crop.src=null;crop.drag=null;if(r)r(o||{action:'cancel'});}
+function rotateCrop(dir){
+  var sc=crop.src,c=document.createElement('canvas');c.width=sc.height;c.height=sc.width;var x=c.getContext('2d');
+  if(dir>0){x.translate(c.width,0);x.rotate(Math.PI/2);}else{x.translate(0,c.height);x.rotate(-Math.PI/2);}
+  x.drawImage(sc,0,0);crop.src=c;showCrop();
+}
+function cropBlob(full){
+  var sc=crop.src,fx=full?0:crop.x,fy=full?0:crop.y,fw=full?1:crop.w,fh=full?1:crop.h;
+  var sx=Math.round(fx*sc.width),sy=Math.round(fy*sc.height),sw=Math.max(1,Math.round(fw*sc.width)),sh=Math.max(1,Math.round(fh*sc.height));
   var k=Math.min(1,1800/Math.max(sw,sh)),w=Math.max(1,Math.round(sw*k)),h=Math.max(1,Math.round(sh*k));
   var c=document.createElement('canvas');c.width=w;c.height=h;var x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,w,h);x.drawImage(sc,sx,sy,sw,sh,0,0,w,h);
-  c.toBlob(function(bl){endCrop(bl);},'image/jpeg',0.8);
+  return new Promise(function(res){c.toBlob(function(bl){res(bl);},'image/jpeg',0.8);});
+}
+async function cropDone(action,extra){
+  if(!crop.res)return;
+  var blob=null;
+  if(action==='pdf'||action==='next')blob=await cropBlob(false);else if(action==='keep')blob=await cropBlob(true);
+  if(!crop.res)return;
+  if(!blob&&action!=='cancel'&&action!=='skip')return endCrop({action:'cancel'});
+  endCrop(Object.assign({action:action,blob:blob},extra||{}));
 }
 function clamp(v,lo,hi){return Math.min(hi,Math.max(lo,v));}
 function cropMove(ev){
@@ -569,20 +605,37 @@ function cropMove(ev){
   }
   crop.x=x0;crop.y=y0;crop.w=x1-x0;crop.h=y1-y0;paintRect();
 }
+/* Recadre une ou plusieurs photos, puis fabrique le justificatif (PDF A4 ou image seule). */
+async function captureFlow(file,name){
+  var pages=[],cv=await blobToCanvas(file);
+  for(;;){
+    var o=await openCrop(cv,pages.length+1);
+    if(o.action==='cancel')return null;
+    if(o.action==='keep')return {kind:'new',blob:o.blob,type:'image/jpeg',url:URL.createObjectURL(o.blob),name:name||'Photo du justificatif',pageBlobs:[]};
+    if(o.action==='skip')break;
+    pages.push(o.blob);
+    if(o.action==='pdf')break;
+    try{cv=await blobToCanvas(o.file);}catch(err){formErr(errMsg(err));break;}
+  }
+  if(!pages.length)return null;
+  try{
+    var pdf=await imagesToPdf(pages),d=new Date();
+    return {kind:'new',blob:pdf,type:'application/pdf',name:'Justificatif '+d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+' '+pad(d.getHours())+'h'+pad(d.getMinutes())+'.pdf',pageBlobs:pages,url:URL.createObjectURL(pages[0])};
+  }catch(err){
+    formErr('Le PDF n’a pas pu être créé ('+((err&&err.message)||'erreur')+'). La première photo recadrée a été conservée sans PDF.');
+    return {kind:'new',blob:pages[0],type:'image/jpeg',url:URL.createObjectURL(pages[0]),name:name||'Photo du justificatif',pageBlobs:[]};
+  }
+}
 async function onFile(file){
   if(!file||!draft)return;
   formErr('');
   try{
     var pdf=file.type==='application/pdf'||/\.pdf$/i.test(file.name||'');
     var r;
-    if(pdf){if(file.size>18*1024*1024)throw new Error('Ce PDF dépasse 18 Mo.');r={kind:'new',blob:file,type:'application/pdf',url:URL.createObjectURL(file),name:file.name};}
-    else{
-      var cv=await blobToCanvas(file);
-      var b=await openCrop(cv);
-      if(!b)return;
-      r={kind:'new',blob:b,type:'image/jpeg',url:URL.createObjectURL(b),name:file.name||'Photo du justificatif'};
-    }
-    if(draft.receipt&&draft.receipt.kind==='new'){try{URL.revokeObjectURL(draft.receipt.url);}catch(e){}}
+    if(pdf){if(file.size>18*1024*1024)throw new Error('Ce PDF dépasse 18 Mo.');r={kind:'new',blob:file,type:'application/pdf',url:'',name:file.name,pageBlobs:[]};}
+    else{r=await captureFlow(file,file.name);if(!r)return;}
+    if(!draft)return;
+    if(draft.receipt&&draft.receipt.kind==='new'&&draft.receipt.url){try{URL.revokeObjectURL(draft.receipt.url);}catch(e){}}
     draft.receipt=r;renderRcpt();
   }catch(err){formErr(errMsg(err));}
 }
@@ -591,12 +644,10 @@ async function recropCurrent(){
   formErr('');
   try{
     var blob=r.kind==='new'?r.blob:await receiptBlob(r.id);
-    var cv=await blobToCanvas(blob);
-    var out=await openCrop(cv);
+    var out=await captureFlow(blob,r.name);
     if(!out||!draft)return;
     if(r.kind==='new'&&r.url){try{URL.revokeObjectURL(r.url);}catch(e){}}
-    draft.receipt={kind:'new',blob:out,type:'image/jpeg',url:URL.createObjectURL(out),name:r.name};
-    renderRcpt();
+    draft.receipt=out;renderRcpt();
   }catch(err){formErr(errMsg(err));}
 }
 async function onSave(ev){
@@ -607,15 +658,19 @@ async function onSave(ev){
   if(!cat)return formErr('Choisissez une rubrique.');
   formErr('');draft.busy=true;$('#btnSave').disabled=true;$('#btnSave').textContent='Enregistrement…';
   try{
-    var receipt=null,rtype=null,r=draft.receipt;
+    var receipt=null,rtype=null,rname=null,pages=[],r=draft.receipt;
     if(r){
-      if(r.kind==='new'){var up=await assetsApi.upload(r.blob,{type:r.type});receipt=up.id;}else{receipt=r.id;}
-      rtype=r.type;
+      if(r.kind==='new'){
+        var up=await assetsApi.upload(r.blob,{type:r.type});receipt=up.id;
+        var pb=r.pageBlobs||[];for(var q=0;q<pb.length;q++){var upp=await assetsApi.upload(pb[q],{type:'image/jpeg'});pages.push(upp.id);}
+      }else{receipt=r.id;pages=r.pages||[];}
+      rtype=r.type;rname=r.name||null;
     }
-    var e={id:draft.id||newId(),date:date,cents:cents,cat:cat,note:note,receipt:receipt,rtype:rtype,created:draft.created||Date.now()};
+    var e={id:draft.id||newId(),date:date,cents:cents,cat:cat,note:note,receipt:receipt,rtype:rtype,rname:rname,pages:pages,created:draft.created||Date.now()};
     await store.save(e);
     ls.set('registre-last-cat',cat);
-    if(draft.old&&draft.old!==receipt&&assetsApi){try{await assetsApi.delete(draft.old);}catch(_){}}
+    var keepIds=receiptIds(e);
+    for(var o=0;o<(draft.old||[]).length;o++){if(keepIds.indexOf(draft.old[o])<0&&assetsApi){try{await assetsApi.delete(draft.old[o]);}catch(_){}}}
     state.view='month';state.y=+date.slice(0,4);state.m=+date.slice(5,7);
     closeSheet();render();toast('Dépense enregistrée');
   }catch(err){
@@ -628,39 +683,52 @@ async function onDelete(){
   if(!delArmed){delArmed=true;b.textContent='Confirmer la suppression';b.classList.add('armed');delT=setTimeout(resetDelete,4000);return;}
   try{
     await store.remove(draft.id);
-    if(draft.old&&assetsApi){try{await assetsApi.delete(draft.old);}catch(_){}}
+    for(var o=0;o<(draft.old||[]).length;o++){if(assetsApi){try{await assetsApi.delete(draft.old[o]);}catch(_){}}}
     closeSheet();render();toast('Dépense supprimée');
   }catch(err){formErr(errMsg(err));resetDelete();}
 }
+function previewUrl(id){return rcptUrl(id);}
 function receiptBlob(id){return getBlob(id).then(function(b){if(!b)throw new Error('Justificatif introuvable.');return b;});}
 function b2du(b){return new Promise(function(res,rej){var r=new FileReader();r.onload=function(){res(r.result);};r.onerror=function(){rej(r.error);};r.readAsDataURL(b);});}
-async function imageBlobToPdf(blob){
+async function imagesToPdf(blobs){
   if(!window.jspdf)throw new Error('Le module PDF n’a pas pu se charger. Vérifiez votre connexion et rechargez la page.');
-  var du=await b2du(blob),im=await loadImg(du),W=im.naturalWidth,H=im.naturalHeight;
-  var doc=new window.jspdf.jsPDF({unit:'mm',format:'a4',orientation:W>H?'landscape':'portrait'});
-  var pw=doc.internal.pageSize.getWidth(),ph=doc.internal.pageSize.getHeight(),mg=10,k=Math.min((pw-2*mg)/W,(ph-2*mg)/H),w=W*k,h=H*k;
-  doc.addImage(du,'JPEG',(pw-w)/2,(ph-h)/2,w,h);
+  var doc=null;
+  for(var i=0;i<blobs.length;i++){
+    var du=await b2du(blobs[i]),im=await loadImg(du),W=im.naturalWidth,H=im.naturalHeight,o=W>H?'landscape':'portrait';
+    if(!doc)doc=new window.jspdf.jsPDF({unit:'mm',format:'a4',orientation:o});else doc.addPage('a4',o);
+    var pw=doc.internal.pageSize.getWidth(),ph=doc.internal.pageSize.getHeight(),mg=10,k=Math.min((pw-2*mg)/W,(ph-2*mg)/H),w=W*k,h=H*k;
+    doc.addImage(du,'JPEG',(pw-w)/2,(ph-h)/2,w,h);
+  }
   return doc.output('blob');
 }
+function imageBlobToPdf(blob){return imagesToPdf([blob]);}
 async function saveReceiptPdf(id){
   var e=expenses.find(function(x){return x.id===id;});if(!e||!e.receipt||!dl)return;
   var btn=$('#lbPdf');if(btn)btn.disabled=true;
   try{
-    var pdf=await imageBlobToPdf(await receiptBlob(e.receipt));
-    var slug=(e.note||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,40);
-    await dl.save({filename:'justificatif-'+e.date+(slug?'-'+slug:'')+'.pdf',data:pdf});
+    var blob=await receiptBlob(e.receipt),pdf,fname;
+    if(e.rtype==='application/pdf'){pdf=blob;fname=e.rname||('Justificatif '+e.date+'.pdf');}
+    else{
+      pdf=await imageBlobToPdf(blob);
+      var slug=(e.note||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,40);
+      fname='justificatif-'+e.date+(slug?'-'+slug:'')+'.pdf';
+    }
+    await dl.save({filename:fname,data:pdf});
     toast('PDF enregistré');
   }catch(err){if(!(err&&err.code==='declined'))toast((err&&err.message)||'Création du PDF impossible.');}
   finally{if(btn)btn.disabled=false;}
 }
-function lbHtml(e,u){
-  if(e.rtype==='application/pdf')return '<a href="'+esc(u)+'" target="_blank" rel="noopener">Ouvrir le PDF dans un nouvel onglet</a>';
-  return '<img alt="Justificatif du '+esc(dmy(e.date))+'" src="'+esc(u)+'">'+(dl?'<button type="button" class="btn" id="lbPdf" data-pdf="'+esc(e.id)+'">Enregistrer en PDF</button>':'');
+function lbHtml(e,u,pu){
+  var pdf=e.rtype==='application/pdf',n=(e.pages||[]).length;
+  var btn=dl?'<button type="button" class="btn" id="lbPdf" data-pdf="'+esc(e.id)+'">'+(pdf?'Enregistrer le PDF':'Enregistrer en PDF')+'</button>':'';
+  if(pdf)return (pu?'<img alt="Justificatif du '+esc(dmy(e.date))+'" src="'+esc(pu)+'">':'')+'<a href="'+esc(u)+'" target="_blank" rel="noopener">Ouvrir le PDF'+(n>1?' ('+n+' pages)':'')+' dans un nouvel onglet</a>'+btn;
+  return '<img alt="Justificatif du '+esc(dmy(e.date))+'" src="'+esc(u)+'">'+btn;
 }
 function viewReceipt(id){
   var e=expenses.find(function(x){return x.id===id;});if(!e||!e.receipt)return;
-  rcptUrl(e.receipt).then(function(u){
-    $('#lbBody').innerHTML=lbHtml(e,u);
+  var first=(e.rtype==='application/pdf'&&e.pages&&e.pages[0])?e.pages[0]:null;
+  Promise.all([previewUrl(e.receipt),first?previewUrl(first):Promise.resolve(null)]).then(function(u){
+    $('#lbBody').innerHTML=lbHtml(e,u[0],u[1]);
     $('#lightbox').hidden=false;document.body.classList.add('lock');
   }).catch(function(){toast('Justificatif introuvable.');});
 }
@@ -737,16 +805,20 @@ async function buildPdf(scope,withR){
   if(!list.length){font('normal',9);col(MUTE);txt('Aucune dépense sur cette période.',M,y);y+=6;}
   var skippedPdf=0;
   if(withR){
-    var withImg=list.filter(function(e){return e.receipt&&e.rtype!=='application/pdf';});
-    skippedPdf=list.filter(function(e){return e.receipt&&e.rtype==='application/pdf';}).length;
-    for(var k=0;k<withImg.length;k++){
-      var e=withImg[k];doc.addPage();var yy=M;
-      var cap1=dmy(e.date)+' - '+cut(e.note||'Sans libellé',150);
+    var items=[];
+    list.forEach(function(e){
+      var ids=(e.pages&&e.pages.length)?e.pages:(e.receipt&&e.rtype!=='application/pdf'?[e.receipt]:[]);
+      if(!ids.length&&e.receipt)skippedPdf++;
+      ids.forEach(function(id,i){items.push({e:e,id:id,i:i,n:ids.length});});
+    });
+    for(var k=0;k<items.length;k++){
+      var it=items[k],e=it.e;doc.addPage();var yy=M;
+      var cap1=dmy(e.date)+' - '+cut(e.note||'Sans libellé',150)+(it.n>1?' (page '+(it.i+1)+'/'+it.n+')':'');
       font('bold',11);col(INK);txt(cap1,M,yy);yy+=6;
       font('normal',9);col(MUTE);txt(CAT[catOf(e)].label+' - '+fmtP(e.cents||0),M,yy);yy+=8;
       try{
-        var im=await rasterize(await rcptUrl(e.receipt)),maxW=PW-2*M,maxH=PH-M-yy,s=Math.min(maxW/im.w,maxH/im.h);
-        doc.addImage(im.data,'JPEG',M,yy,im.w*s,im.h*s);
+        var im=await rasterize(await previewUrl(it.id)),maxW=PW-2*M,maxH=PH-M-yy,s2=Math.min(maxW/im.w,maxH/im.h);
+        doc.addImage(im.data,'JPEG',M,yy,im.w*s2,im.h*s2);
       }catch(err){font('normal',9);col(MUTE);txt('Image non intégrée (chargement impossible).',M,yy);}
     }
   }
@@ -813,9 +885,13 @@ $('#exRestore').addEventListener('click',function(){$('#inRestore').click();});
 $('#inRestore').addEventListener('change',function(){var f=this.files&&this.files[0];this.value='';if(f)restoreBackup(f);});
 $('#lbClose').addEventListener('click',closeLb);
 $('#lbBody').addEventListener('click',function(ev){var b=ev.target.closest('#lbPdf');if(b)saveReceiptPdf(b.dataset.pdf);});
-$('#cropOk').addEventListener('click',applyCrop);
-$('#cropCancel').addEventListener('click',function(){endCrop(null);});
-$('#cropRot').addEventListener('click',rotateCrop);
+$('#cropOk').addEventListener('click',function(){cropDone('pdf');});
+$('#cropKeep').addEventListener('click',function(){cropDone('keep');});
+$('#cropCancel').addEventListener('click',function(){cropDone(crop.page>1?'skip':'cancel');});
+$('#cropNext').addEventListener('click',function(){$('#inNext').click();});
+$('#inNext').addEventListener('change',function(){var f=this.files&&this.files[0];this.value='';if(f)cropDone('next',{file:f});});
+$('#cropRotL').addEventListener('click',function(){rotateCrop(-1);});
+$('#cropRotR').addEventListener('click',function(){rotateCrop(1);});
 $('#cropAll').addEventListener('click',function(){crop.x=0;crop.y=0;crop.w=1;crop.h=1;paintRect();});
 $('#cropBox').addEventListener('pointerdown',function(ev){
   var h=ev.target.dataset&&ev.target.dataset.h,mode=h||(ev.target.id==='cropRect'?'move':null);if(!mode)return;
@@ -838,7 +914,7 @@ $('#rcpt').addEventListener('click',function(ev){
 });
 document.addEventListener('keydown',function(ev){
   if(ev.key!=='Escape')return;
-  if(!$('#cropSheet').hidden)endCrop(null);else if(!$('#lightbox').hidden)closeLb();else if(!$('#exSheet').hidden)closeExport();else if(!$('#sheet').hidden)closeSheet();
+  if(!$('#cropSheet').hidden)$('#cropCancel').click();else if(!$('#lightbox').hidden)closeLb();else if(!$('#exSheet').hidden)closeExport();else if(!$('#sheet').hidden)closeSheet();
 });
 
 /* ---------- Démarrage ---------- */

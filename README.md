@@ -3,7 +3,7 @@
 Application web (installable sur Android et ordinateur) pour enregistrer **uniquement vos dépenses** :
 
 - saisie par mois, avec 5 rubriques : Achats, Entretien et réparation, Petit outillage, Frais de réception, Fournitures de bureau ;
-- photo ou scan du justificatif, **recadré** sur le ticket ou la facture (pivoter, ajuster le cadre), avec enregistrement en **PDF** d'un seul geste ;
+- photo ou scan du justificatif, **recadré** sur le ticket ou la facture, enregistré en **PDF A4** (plusieurs pages possibles) ;
 - récapitulatif mensuel et annuel (totaux par rubrique, graphique, tableau) ;
 - export PDF (avec ou sans justificatifs), export CSV pour Excel, impression, sauvegarde JSON.
 
@@ -25,9 +25,13 @@ Pour **mettre à jour** une version déjà en ligne, déposez de nouveau les fic
 
 ## Photographier un justificatif
 
-1. **Dépense** puis **Prendre une photo**.
-2. L'écran de recadrage s'ouvre : faites glisser le cadre, ses coins ou ses bords pour ne garder que le ticket (et pas la table). **Pivoter** tourne l'image, **Valider** enregistre.
-3. Plus tard, touchez le trombone d'une dépense puis **Enregistrer en PDF** pour obtenir le justificatif au format PDF. **Recadrer** reste disponible dans la fiche de la dépense.
+1. **Dépense** puis **Prendre une photo** (ou **Photo ou scan existant**). L'écran de recadrage s'ouvre.
+2. Faites glisser les coins ou les bords du cadre pour ne garder que le ticket (et pas la table). Vous pouvez pivoter à gauche ou à droite, ou revenir à l'image entière.
+3. **✓ Valider (PDF)** enregistre la photo recadrée en PDF A4, nommé par exemple « Justificatif 2026-12-01 22h14.pdf ».
+4. **＋ Page suivante** ouvre l'appareil photo pour une autre photo, ajoutée au même PDF (justificatif de plusieurs pages).
+5. **Garder la photo (sans PDF)** conserve l'image telle quelle, sans recadrage. **Annuler** ignore la photo.
+
+Touchez ensuite le trombone d'une dépense pour ouvrir le PDF ou l'enregistrer sur l'appareil. Les justificatifs déjà enregistrés ne sont pas modifiés.
 
 ## Retrouver ses données sur un autre appareil
 
